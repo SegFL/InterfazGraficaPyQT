@@ -153,3 +153,9 @@ class SeriesSelector(QGroupBox):
         data = item.data(0, _ROLE)
         if data:
             self.changed.emit(data[0], data[1], item.checkState(0) == Qt.Checked)
+
+
+    def set_visible(self, sensor_id: int, key: str, state: bool):
+        item = self._find(sensor_id, key)
+        if item is not None:
+            item.setCheckState(0, Qt.Checked if state else Qt.Unchecked)

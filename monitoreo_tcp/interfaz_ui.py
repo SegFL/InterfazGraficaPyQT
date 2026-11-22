@@ -18,9 +18,9 @@ from PySide6.QtGui import (QBrush, QColor, QConicalGradient, QCursor,
 from PySide6.QtWidgets import (QApplication, QComboBox, QFrame, QGridLayout,
     QHBoxLayout, QHeaderView, QLabel, QLineEdit,
     QMainWindow, QMenuBar, QPushButton, QSizePolicy,
-    QSpacerItem, QSpinBox, QStatusBar, QTabWidget,
-    QTableWidget, QTableWidgetItem, QTextEdit, QToolButton,
-    QVBoxLayout, QWidget)
+    QSlider, QSpacerItem, QSpinBox, QStatusBar,
+    QTabWidget, QTableWidget, QTableWidgetItem, QTextEdit,
+    QToolButton, QVBoxLayout, QWidget)
 
 from pyqtgraph import PlotWidget
 from series_selector import SeriesSelector
@@ -198,11 +198,6 @@ class Ui_MainWindow(object):
 
         self.horizontalLayout_6.addWidget(self.btnCargarArchivo)
 
-        self.btnRefrescarArchivos = QPushButton(self.framePanelArchivos)
-        self.btnRefrescarArchivos.setObjectName(u"btnRefrescarArchivos")
-
-        self.horizontalLayout_6.addWidget(self.btnRefrescarArchivos)
-
 
         self.verticalLayout_5.addWidget(self.framePanelArchivos)
 
@@ -227,6 +222,23 @@ class Ui_MainWindow(object):
         self.framePanelMath.setFrameShadow(QFrame.Shadow.Raised)
         self.gridLayout = QGridLayout(self.framePanelMath)
         self.gridLayout.setObjectName(u"gridLayout")
+        self.btnMathSwap = QPushButton(self.framePanelMath)
+        self.btnMathSwap.setObjectName(u"btnMathSwap")
+        self.btnMathSwap.setEnabled(False)
+
+        self.gridLayout.addWidget(self.btnMathSwap, 2, 2, 1, 1)
+
+        self.btnRecortar = QPushButton(self.framePanelMath)
+        self.btnRecortar.setObjectName(u"btnRecortar")
+
+        self.gridLayout.addWidget(self.btnRecortar, 3, 0, 1, 1)
+
+        self.btnMathGuardarCSV = QPushButton(self.framePanelMath)
+        self.btnMathGuardarCSV.setObjectName(u"btnMathGuardarCSV")
+        self.btnMathGuardarCSV.setEnabled(False)
+
+        self.gridLayout.addWidget(self.btnMathGuardarCSV, 2, 1, 1, 1)
+
         self.label_2 = QLabel(self.framePanelMath)
         self.label_2.setObjectName(u"label_2")
 
@@ -237,20 +249,21 @@ class Ui_MainWindow(object):
 
         self.gridLayout.addWidget(self.btnMathRestar, 0, 1, 1, 1)
 
-        self.btnMathDividir = QPushButton(self.framePanelMath)
-        self.btnMathDividir.setObjectName(u"btnMathDividir")
-
-        self.gridLayout.addWidget(self.btnMathDividir, 0, 2, 1, 1)
-
         self.btnMathMultiplicar = QPushButton(self.framePanelMath)
         self.btnMathMultiplicar.setObjectName(u"btnMathMultiplicar")
 
         self.gridLayout.addWidget(self.btnMathMultiplicar, 0, 3, 1, 1)
 
-        self.btnMathSumar = QPushButton(self.framePanelMath)
-        self.btnMathSumar.setObjectName(u"btnMathSumar")
+        self.btnMathMostrar = QPushButton(self.framePanelMath)
+        self.btnMathMostrar.setObjectName(u"btnMathMostrar")
+        self.btnMathMostrar.setEnabled(False)
 
-        self.gridLayout.addWidget(self.btnMathSumar, 0, 0, 1, 1)
+        self.gridLayout.addWidget(self.btnMathMostrar, 2, 0, 1, 1)
+
+        self.btnMathDividir = QPushButton(self.framePanelMath)
+        self.btnMathDividir.setObjectName(u"btnMathDividir")
+
+        self.gridLayout.addWidget(self.btnMathDividir, 0, 2, 1, 1)
 
         self.lineEditNombreSerie = QLineEdit(self.framePanelMath)
         self.lineEditNombreSerie.setObjectName(u"lineEditNombreSerie")
@@ -259,29 +272,27 @@ class Ui_MainWindow(object):
 
         self.gridLayout.addWidget(self.lineEditNombreSerie, 1, 1, 1, 1)
 
-        self.btnMathMostrar = QPushButton(self.framePanelMath)
-        self.btnMathMostrar.setObjectName(u"btnMathMostrar")
-        self.btnMathMostrar.setEnabled(False)
+        self.btnMathSumar = QPushButton(self.framePanelMath)
+        self.btnMathSumar.setObjectName(u"btnMathSumar")
 
-        self.gridLayout.addWidget(self.btnMathMostrar, 2, 0, 1, 1)
-
-        self.btnMathGuardarCSV = QPushButton(self.framePanelMath)
-        self.btnMathGuardarCSV.setObjectName(u"btnMathGuardarCSV")
-        self.btnMathGuardarCSV.setEnabled(False)
-
-        self.gridLayout.addWidget(self.btnMathGuardarCSV, 2, 1, 1, 1)
-
-        self.btnMathSwap = QPushButton(self.framePanelMath)
-        self.btnMathSwap.setObjectName(u"btnMathSwap")
-        self.btnMathSwap.setEnabled(False)
-
-        self.gridLayout.addWidget(self.btnMathSwap, 2, 2, 1, 1)
+        self.gridLayout.addWidget(self.btnMathSumar, 0, 0, 1, 1)
 
         self.lblMathOperandos = QLabel(self.framePanelMath)
         self.lblMathOperandos.setObjectName(u"lblMathOperandos")
         self.lblMathOperandos.setWordWrap(True)
 
-        self.gridLayout.addWidget(self.lblMathOperandos, 3, 1, 1, 1)
+        self.gridLayout.addWidget(self.lblMathOperandos, 5, 1, 1, 1)
+
+        self.sliderFiltro = QSlider(self.framePanelMath)
+        self.sliderFiltro.setObjectName(u"sliderFiltro")
+        self.sliderFiltro.setOrientation(Qt.Orientation.Horizontal)
+
+        self.gridLayout.addWidget(self.sliderFiltro, 4, 0, 1, 1)
+
+        self.btnAplicarFiltro = QPushButton(self.framePanelMath)
+        self.btnAplicarFiltro.setObjectName(u"btnAplicarFiltro")
+
+        self.gridLayout.addWidget(self.btnAplicarFiltro, 4, 1, 1, 1)
 
 
         self.horizontalLayout_4.addWidget(self.framePanelMath)
@@ -414,23 +425,24 @@ class Ui_MainWindow(object):
         self.btn_grabar.setText(QCoreApplication.translate("MainWindow", u"Iniciar grabacion", None))
         self.btnStop.setText(QCoreApplication.translate("MainWindow", u"Stop", None))
         self.btnCargarArchivo.setText(QCoreApplication.translate("MainWindow", u"Cargar CSV", None))
-        self.btnRefrescarArchivos.setText(QCoreApplication.translate("MainWindow", u"Refrescar", None))
-        self.label_2.setText(QCoreApplication.translate("MainWindow", u"Nombre", None))
-        self.btnMathRestar.setText(QCoreApplication.translate("MainWindow", u"Restar", None))
-        self.btnMathDividir.setText(QCoreApplication.translate("MainWindow", u"Dividir", None))
-        self.btnMathMultiplicar.setText(QCoreApplication.translate("MainWindow", u"Multiplicar", None))
-        self.btnMathSumar.setText(QCoreApplication.translate("MainWindow", u"Sumar", None))
-        self.lineEditNombreSerie.setPlaceholderText(QCoreApplication.translate("MainWindow", u"ej: V(S1000)+V(S1001)", None))
-#if QT_CONFIG(tooltip)
-        self.btnMathMostrar.setToolTip(QCoreApplication.translate("MainWindow", u"Agregar la serie calculada a \"Series visibles\" y al gr\u00e1fico", None))
-#endif // QT_CONFIG(tooltip)
-        self.btnMathMostrar.setText(QCoreApplication.translate("MainWindow", u"Guardar", None))
-        self.btnMathGuardarCSV.setText(QCoreApplication.translate("MainWindow", u"Guardar CSV", None))
 #if QT_CONFIG(tooltip)
         self.btnMathSwap.setToolTip(QCoreApplication.translate("MainWindow", u"Invertir el orden de los operandos (importa en resta y divisi\u00f3n)", None))
 #endif // QT_CONFIG(tooltip)
         self.btnMathSwap.setText(QCoreApplication.translate("MainWindow", u"A \u21c4 B", None))
+        self.btnRecortar.setText(QCoreApplication.translate("MainWindow", u"Recortar", None))
+        self.btnMathGuardarCSV.setText(QCoreApplication.translate("MainWindow", u"Guardar CSV", None))
+        self.label_2.setText(QCoreApplication.translate("MainWindow", u"Nombre", None))
+        self.btnMathRestar.setText(QCoreApplication.translate("MainWindow", u"Restar", None))
+        self.btnMathMultiplicar.setText(QCoreApplication.translate("MainWindow", u"Multiplicar", None))
+#if QT_CONFIG(tooltip)
+        self.btnMathMostrar.setToolTip(QCoreApplication.translate("MainWindow", u"Agregar la serie calculada a \"Series visibles\" y al gr\u00e1fico", None))
+#endif // QT_CONFIG(tooltip)
+        self.btnMathMostrar.setText(QCoreApplication.translate("MainWindow", u"Guardar", None))
+        self.btnMathDividir.setText(QCoreApplication.translate("MainWindow", u"Dividir", None))
+        self.lineEditNombreSerie.setPlaceholderText(QCoreApplication.translate("MainWindow", u"ej: V(S1000)+V(S1001)", None))
+        self.btnMathSumar.setText(QCoreApplication.translate("MainWindow", u"Sumar", None))
         self.lblMathOperandos.setText(QCoreApplication.translate("MainWindow", u"Operandos: (seleccion\u00e1 hasta 2 series)", None))
+        self.btnAplicarFiltro.setText(QCoreApplication.translate("MainWindow", u"Aplicar filtro", None))
         self.tabWidget.setTabText(self.tabWidget.indexOf(self.tab_plots), QCoreApplication.translate("MainWindow", u"Graficos", None))
         self.spinBoxCurveID.setSpecialValueText(QCoreApplication.translate("MainWindow", u"ID (1-99)", None))
         self.btnAgregarFila.setText(QCoreApplication.translate("MainWindow", u"Agregar fila", None))

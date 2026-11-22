@@ -63,3 +63,24 @@ def unit_warning(op, ua, ub):
     if op in ("sum", "sub") and ua and ub and ua != ub:
         return f"ojo: {OPS[op][0]} entre unidades distintas ({ua} y {ub})"
     return ""
+
+
+
+def moving_average(y, w):
+    """Promedio movil centrado de ancho w (muestras), ignorando NaN.
+    En los bordes promedia solo las muestras disponibles (sin desfase)."""
+    y = np.asarray(y, float)
+    n = len(y)
+    if w <= 1 or n < 2:
+        return y.copy()
+    w = min(int(w), n)
+    valid = np.isfinite(y)
+    c_y = np.concatenate(([0.0], np.cumsum(np.where(valid, y, 0.0))))
+    c_n = np.concatenate(([0], np.cumsum(valid)))
+    lo = np.clip(np.arange(n) - w // 2, 0, n)
+    hi = np.clip(lo + w, 0, n)
+    cnt = c_n[hi] - c_n[lo]
+    with np.errstate(invalid="ignore", divide="ignore"):
+        out = (c_y[hi] - c_y[lo]) / cnt
+    out[cnt == 0] = np.nan
+    return out
