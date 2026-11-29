@@ -38,6 +38,11 @@ def verify_and_strip(line: str):
     return payload if chk.strip().upper() == xor_checksum(payload) else None
 
 
+def fmt_t(t) -> str:
+    """Tiempo con resolución 0,01 s, sin ceros sobrantes: 5 -> '5', 2.5 -> '2.5'."""
+    return f"{round(float(t), 2):.2f}".rstrip("0").rstrip(".")
+
+
 def build_chunk_line(cmd: str, curve_id: int, total, pts: str) -> str:
     """Replica buildChunkLine.m -> '<payload>,<CS>\\r\\n'."""
     if total is None:  # CURVEC
@@ -164,7 +169,7 @@ class CurveSenderThread(QThread):
         ok, msg = False, "Sin respuesta del dispositivo"
         in_app_mode = False
         try:
-            pts = [f"{t},{v},{TIPO_MAP[tp]}" for t, v, tp in self.data]
+            pts = [f"{fmt_t(t)},{v},{TIPO_MAP[tp]}" for t, v, tp in self.data]
             self._flush()
 
             self.progress.emit("Activando APP_MODE...")

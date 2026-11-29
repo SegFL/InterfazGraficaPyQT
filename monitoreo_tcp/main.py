@@ -62,12 +62,38 @@ LEGACY_COLORS = {
     1: {"voltage": "#00ff00", "current": "#ff8800", "power": "#ff0055"},
     2: {"voltage": "#3388ff", "current": "#ffcc00", "power": "#cc00ff"},
 }
-# Resto de las series (CSV, generadas, otras magnitudes): se reparten en ciclo
-EXTRA_COLORS = [
-    "#ffffff", "#66ffcc", "#ff6666", "#99ff33", "#ff99cc", "#33ccff",
-    "#c0a0ff", "#ffb366", "#aaaaaa", "#00aa88", "#ddff77", "#ff3399",
+# Paleta cualitativa para las curvas VISIBLES (fondo oscuro). Ordenada para que
+# los primeros colores sean los más distintos entre sí. Sin blanco: es el color
+# de la vista previa del filtro.
+PLOT_PALETTE = [
+    "#00e5ff",  # cian
+    "#ffd400",  # amarillo
+    "#ff3d9a",  # rosa / magenta
+    "#4dff3d",  # verde
+    "#ff7a00",  # naranja
+    "#8c7bff",  # violeta
+    "#ff2b2b",  # rojo
+    "#00ffa8",  # verde agua
+    "#3d8bff",  # azul
+    "#e0c08a",  # beige
+    "#b0b0b0",  # gris
+    "#c86bff",  # lila
 ]
 
+
+def palette_color(i):
+    """Color i-ésimo; más allá de la paleta, tonos repartidos por razón áurea."""
+    if i < len(PLOT_PALETTE):
+        return PLOT_PALETTE[i]
+    h = ((i - len(PLOT_PALETTE)) * 0.618033988749895) % 1.0
+    return pg.hsvColor(h, 0.75, 1.0).name()
+
+
+# Resto de las series (CSV, generadas, otras magnitudes): se reparten en ciclo
+EXTRA_COLORS = [
+    "#00ffff", "#ffff00", "#ff00ff", "#00ff00", "#ff8800", "#ff0055",
+    "#3388ff", "#ffcc00", "#cc00ff", "#ffffff", "#66ffcc", "#aaaaaa",
+]
 
 
 # ----------------------------------------------------------------------
@@ -197,13 +223,7 @@ class MainApp(QMainWindow, Ui_MainWindow):
         self.sensors_data = {}
         self.axis_units = []        # unidad asignada a cada eje Y (None = libre)
         self._color_i = 0           # contador de colores para series nuevas
-        self._filt_target = None      # (sensor_id, clave) de la última serie tildada
-        self._filt_curve = None
-        self._filt_slot = None
-        self._filt_name = None
-        self.sliderFiltro.setRange(0, 100)
-        self.sliderFiltro.setValue(0)
-        self.sliderFiltro.valueChanged.connect(self.update_filter_preview)
+
         # Terminal retro
         self.textEdit.setStyleSheet(
             "QTextEdit { background-color: #0d0d0d; color: #00ff00; font-family: Consolas, 'Courier New', monospace; font-size: 11pt; }"
@@ -260,9 +280,8 @@ class MainApp(QMainWindow, Ui_MainWindow):
         self.btnMathSwap.clicked.connect(self.swap_math_operands)
         self.btnMathMostrar.clicked.connect(self.show_math_result)
         self.btnMathGuardarCSV.clicked.connect(self.save_math_result)
-        self.btnRecortar.clicked.connect(self.crop_visible_series)
-        self.btnAplicarFiltro.clicked.connect(self.apply_filter)
         self.refresh_math_operands()
+        self._setup_filter()
 
 
         self.btn_refresh.clicked.connect(self.refresh_ports)
@@ -334,147 +353,6 @@ class MainApp(QMainWindow, Ui_MainWindow):
         self.append_text(f"[REC] Grabación iniciada con timestamp: {self.timestamp_inicio}\n")
         return True
 
-    def crop_visible_series(self):
-        """Por cada sensor con al menos una serie tildada, crea un sensor estático
-        nuevo con TODAS sus columnas recortadas al rango X actual del plot."""
-        (x0, x1), _ = self.graph_widget.plotItem.vb.viewRange()
-        creados = 0
-
-        for sid in list(self.sensors_data):          # snapshot: no iterar los nuevos
-            s = self.sensors_data[sid]
-            visibles = [k for k in s["series"] if self.selector.is_visible(sid, k)]
-            if not visibles:
-                continue
-            keys = list(s["series"])                  # todas las columnas del archivo
-            t = np.asarray(s["time"], float)
-            mask = (t >= x0) & (t <= x1)
-            if not mask.any():
-                continue
-
-            new_id = 1000
-            while new_id in self.sensors_data:
-                new_id += 1
-            defs = [(k, s["series"][k]["name"], s["series"][k]["unit"]) for k in keys]
-            if s.get("expr"):                         # serie generada (ej. eficiencia)
-                name = f"{s['expr']} [{x0:.6g}-{x1:.6g}s]"
-                ns = self._get_or_create_sensor(
-                    new_id, static=True, suffix=name, title=name, expr=name,
-                    label=name if len(keys) == 1 else None, series=defs)
-            else:
-                ns = self._get_or_create_sensor(
-                    new_id, static=True, suffix=f"recorte S{sid}",
-                    title=f"S{new_id} (recorte S{sid})", series=defs)
-
-            tt = t[mask]
-            ns["time"] = deque(tt.tolist(), maxlen=len(tt))
-            for k in keys:
-                yy = np.asarray(s["series"][k]["data"], float)[mask]
-                ser = ns["series"][k]
-                ser["data"] = deque(yy.tolist(), maxlen=len(yy))
-                ser["curve"].setData(tt, yy)
-                if k in visibles:
-                    self.selector.set_visible(sid, k, False)      # ocultar la original
-                else:
-                    self.selector.set_visible(new_id, k, False)   # recortada, pero oculta
-            creados += 1
-
-        if creados:
-            self.graph_widget.autoRange()
-            self.statusbar.showMessage(f"Recorte [{x0:.6g} – {x1:.6g}] s: {creados} archivo(s) recortado(s)")
-        else:
-            self.statusbar.showMessage("Recortar: no hay muestras tildadas en el rango X actual")
-
-
-    def _filter_window(self, n):
-        """Slider 0..100 -> ventana 1..N/4 muestras (escala logarítmica)."""
-        v = self.sliderFiltro.value()
-        if v == 0 or n < 3:
-            return 1
-        return max(2, int(round((n / 4) ** (v / 100))))
-
-    def _clear_filter_curve(self):
-        if self._filt_curve is not None:
-            self._remove_curve(self._filt_curve, self._filt_slot)
-            self._filt_curve = None
-            self._filt_slot = None
-    def update_filter_preview(self, *_):
-        tgt = self._filt_target
-        valid = (tgt is not None and tgt[0] in self.sensors_data
-                 and tgt[1] in self.sensors_data[tgt[0]]["series"]
-                 and self.selector.is_visible(*tgt))
-        if not valid:                                 # fallback: última tildada
-            sel = self.selector.checked()
-            tgt = sel[-1] if sel else None
-            self._filt_target = tgt
-        if tgt is None:
-            self._clear_filter_curve()
-            return
-
-        s = self.sensors_data[tgt[0]]
-        ser = s["series"][tgt[1]]
-        t = np.asarray(s["time"], float)
-        y = np.asarray(ser["data"], float)
-        n = min(len(t), len(y))
-        t, y = t[-n:], y[-n:]
-        if not s.get("static"):                       # en vivo: solo lo que se ve
-            t, y = t[-self.buffer_size:], y[-self.buffer_size:]
-            n = len(t)
-
-        w = self._filter_window(n)
-        if w <= 1:                                    # slider en 0: filtro apagado
-            self._clear_filter_curve()
-            return
-
-        yf = moving_average(y, w)
-        self._filt_w = w
-        if self._filt_curve is None or self._filt_slot != ser["slot"]:
-            self._clear_filter_curve()
-            self._filt_curve = pg.PlotCurveItem(
-                pen=pg.mkPen("#ffffff", width=2.5), connect="finite")
-            self._filt_curve.setZValue(10)            # encima de la serie original
-            self._filt_slot = ser["slot"]
-            self._add_curve(self._filt_curve, self._filt_slot)
-        self._filt_curve.setData(t, yf)
-
-        # Resultado actual: lo usan "Guardar CSV" y "Mostrar"
-        name = f"filt{w}{self.operand_label(*tgt)}"
-        self._math_result = {
-            "t": t, "y": yf, "unit": ser["unit"], "name": name,
-            "key": tgt[1], "rname": ser["name"],
-        }
-        if name != self._filt_name:                   # no pisar un nombre editado
-            self._filt_name = name
-            self.lineEditNombreSerie.setText(name)
-        for wdg in (self.lineEditNombreSerie, self.btnMathMostrar, self.btnMathGuardarCSV):
-            wdg.setEnabled(True)
- 
-    def _apply_filter_to_source(self):
-        """Si el filtro está activo sobre una serie estática (CSV / generada),
-        reemplaza esa columna en memoria por la curva filtrada.
-        Devuelve True si lo aplicó."""
-        if self._filt_curve is None or self._filt_target is None:
-            return False
-        sid, key = self._filt_target
-        s = self.sensors_data.get(sid)
-        if s is None or not s.get("static"):
-            return False                              # en vivo: comportamiento normal
-        r = self._math_result
-        ser = s["series"][key]
-        if r is None or len(r["y"]) != len(ser["data"]):
-            return False
-
-        y = np.asarray(r["y"], float)
-        ser["data"] = deque(y.tolist(), maxlen=len(y))
-        ser["curve"].setData(np.asarray(s["time"], float), y)
-        ser.setdefault("filters", []).append(self._filt_w)   # historial de ventanas
-
-        self.sliderFiltro.setValue(0)                 # apaga la vista previa
-        self._math_result = None
-        for wdg in (self.lineEditNombreSerie, self.btnMathMostrar, self.btnMathGuardarCSV):
-            wdg.setEnabled(False)
-        self.statusbar.showMessage(
-            f"Filtro de {self._filt_w} muestras aplicado a {self.operand_label(sid, key)}")
-        return True
     def seleccionar_carpeta(self):
         carpeta = QFileDialog.getExistingDirectory(
             self,
@@ -587,8 +465,6 @@ class MainApp(QMainWindow, Ui_MainWindow):
         )
 
   
-
-
     def toggle_pause(self):
         self.is_paused = not self.is_paused
         if self.btn_pause_widget:
@@ -698,20 +574,13 @@ class MainApp(QMainWindow, Ui_MainWindow):
                 print(f"Error guardando muestra del sensor {sensor_id}: {e}")
 
 
-
-    def _pick_color(self, sensor_id, key, pending=()):
+    def _pick_color(self, sensor_id, key):
         legacy = LEGACY_COLORS.get(sensor_id, {}).get(key)
         if legacy:
             return legacy
-        used = {ser["color"] for s in self.sensors_data.values()
-                for ser in s["series"].values()} | set(pending)
-        for c in EXTRA_COLORS:
-            if c not in used:
-                return c
-        # Paleta agotada: generar un color nuevo
-        c = pg.intColor(self._color_i, hues=17).name()   # "#rrggbb"
+        color = EXTRA_COLORS[self._color_i % len(EXTRA_COLORS)]
         self._color_i += 1
-        return c
+        return color
 
     def _add_curve(self, curve, slot):
         if slot == 0:
@@ -724,41 +593,6 @@ class MainApp(QMainWindow, Ui_MainWindow):
             self.graph_widget.removeItem(curve)
         else:
             self.axis_views[slot].removeItem(curve)
-
-
-    def apply_filter(self):
-        """Reemplaza la serie original (en memoria) por su versión filtrada
-        con la ventana que indica el slider."""
-        self.update_filter_preview()                  # resuelve la serie objetivo
-        tgt = self._filt_target
-        if tgt is None or tgt[0] not in self.sensors_data:
-            self.statusbar.showMessage("Aplicar: no hay serie tildada")
-            return
-        sid, key = tgt
-        s = self.sensors_data[sid]
-        if not s.get("static"):
-            self.statusbar.showMessage("Aplicar: solo para series cargadas o generadas (no en vivo)")
-            return
-
-        ser = s["series"][key]
-        t = np.asarray(s["time"], float)
-        y = np.asarray(ser["data"], float)
-        n = min(len(t), len(y))
-        w = self._filter_window(n)
-        if w <= 1:
-            self.statusbar.showMessage("Aplicar: mové el slider para elegir el filtro")
-            return
-
-        yf = moving_average(y[:n], w)
-        ser["data"] = deque(yf.tolist(), maxlen=n)
-        if len(t) != n:
-            s["time"] = deque(t[:n].tolist(), maxlen=n)
-        ser["curve"].setData(t[:n], yf)
-        ser.setdefault("filters", []).append(w)        # historial de ventanas
-
-        self.sliderFiltro.setValue(0)                  # apaga la vista previa
-        self.statusbar.showMessage(
-            f"Filtro de {w} muestras aplicado a {self.operand_label(sid, key)}")
 
     def _get_or_create_sensor(self, sensor_id, suffix=None, static=False,
                               label=None, series=None, title=None, expr=None):
@@ -789,7 +623,7 @@ class MainApp(QMainWindow, Ui_MainWindow):
         for key, name, unit in series:
             text = f"{name} [{unit}]" if unit else name
             legend_name = label or f"{text} - {suffix}"
-            color = self._pick_color(sensor_id, key, [x["color"] for x in s["series"].values()])
+            color = self._pick_color(sensor_id, key)
             pen = pg.mkPen(color=color, width=2, style=line_style)
             # connect="finite": los NaN (p. ej. división por cero) dejan un hueco
             curve = pg.PlotCurveItem(pen=pen, name=legend_name, connect="finite")
@@ -803,6 +637,7 @@ class MainApp(QMainWindow, Ui_MainWindow):
                 "slot": slot,
                 "legend": legend_name,
                 "color": color,
+                "style": line_style,
             }
             rows.append((key, text))
 
@@ -836,7 +671,46 @@ class MainApp(QMainWindow, Ui_MainWindow):
         legend.removeItem(curve)                  # evita entradas duplicadas
         if visible:
             legend.addItem(curve, ser["legend"])
+        self._recolor_visible()
         self._update_axes()
+
+    def _recolor_visible(self):
+        """Reparte colores distintos SOLO entre las series visibles.
+
+        Cada serie visible conserva su índice de paleta mientras siga visible
+        (los colores no saltan al tildar/destildar otras); las nuevas toman el
+        primer índice libre. Al ocultarse, la serie libera su color.
+        """
+        vis, used, pending = [], set(), []
+        for sid in sorted(self.sensors_data):
+            for key, ser in self.sensors_data[sid]["series"].items():
+                if not self.selector.is_visible(sid, key):
+                    ser.pop("pidx", None)
+                    continue
+                vis.append(ser)
+                i = ser.get("pidx")
+                if i is not None and i not in used:
+                    used.add(i)
+                else:
+                    pending.append(ser)
+        for ser in pending:
+            i = 0
+            while i in used:
+                i += 1
+            used.add(i)
+            ser["pidx"] = i
+
+        changed = False
+        for ser in vis:
+            color = palette_color(ser["pidx"])
+            if color != ser["color"]:
+                ser["color"] = color
+                ser["curve"].setPen(pg.mkPen(color=color, width=2, style=ser["style"]))
+                changed = True
+        if changed:
+            legend = self.graph_widget.plotItem.legend
+            for sample, _label in getattr(legend, "items", []):
+                sample.update()                   # la muestra lee el pen al pintar
 
     @Slot(int)
     def remove_sensor(self, sensor_id):
@@ -858,6 +732,7 @@ class MainApp(QMainWindow, Ui_MainWindow):
                 self.axis_units[i] = None
 
         self.selector.remove_sensor(sensor_id)
+        self._recolor_visible()
         self.refresh_math_operands()
         self.refresh_x_axis_options()
         self._update_axes()
@@ -953,7 +828,33 @@ class MainApp(QMainWindow, Ui_MainWindow):
         if has_data and global_t_max > global_t_min:
             self.graph_widget.setXRange(global_t_min, global_t_max, padding=0)
 
+        # Vista previa del filtro sobre una serie en vivo: seguir los datos
+        src = getattr(self, "_fprev_src", None)
+        if src and src[0] in self.sensors_data and not self.sensors_data[src[0]].get("static"):
+            self._update_filter_preview()
+
  
+    def _open_port_no_reset(self, port_name, baud_rate):
+        s = serial.Serial()          # sin port → todavía no abre
+        s.port = port_name
+        s.baudrate = baud_rate
+        s.timeout = 0.1
+        s.rtscts = False             # sin control de flujo por hardware
+        s.dsrdtr = False
+
+        if sys.platform.startswith("win"):
+            # En Windows pyserial aplica DTR/RTS en el mismo SetCommState del open
+            s.dtr = False
+            s.rts = False
+            s.open()
+        else:
+            # En Linux/macOS el kernel activa DTR y RTS juntos al abrir (no resetea).
+            # Se desactivan en orden seguro: primero RTS, después DTR.
+            s.open()
+            s.rts = False            # queda DTR activo y RTS inactivo → solo IO0=0, EN sigue en 1
+            s.dtr = False            # quedan las dos inactivas → reposo
+        return s
+
                     
     def refresh_ports(self):
         self.comboBox.clear()
@@ -984,8 +885,8 @@ class MainApp(QMainWindow, Ui_MainWindow):
                 self.remove_sensor(sid)
             self._reset_x_axis()
             self.reset_terminal()
-            self.serial_port = serial.Serial(port_name, baud_rate, timeout=0.1)
- 
+            self.serial_port = self._open_port_no_reset(port_name, baud_rate)
+            self.serial_port.reset_input_buffer()
             self.reader_thread = SerialReaderThread(self.serial_port)
             self.reader_thread.data_received.connect(self.append_text)
             self.reader_thread.parsed_data_received.connect(
@@ -1009,14 +910,21 @@ class MainApp(QMainWindow, Ui_MainWindow):
 
             
     def disconnect_serial(self):
-        if self.curve_sender  and self.curve_sender .isRunning():
-            self.curve_sender .wait(3000)
-        
+        if self.curve_sender and self.curve_sender.isRunning():
+            self.curve_sender.wait(3000)
+
         if self.reader_thread:
             self.reader_thread.stop()
+            self.reader_thread.wait(1000)    # que el hilo suelte el puerto antes de cerrar
             self.reader_thread = None
 
         if self.serial_port and self.serial_port.is_open:
+            try:
+                # Las dos líneas ya están inactivas: el close no genera flanco
+                self.serial_port.rts = False
+                self.serial_port.dtr = False
+            except Exception:
+                pass
             self.serial_port.close()
 
         self.serial_port = None
@@ -1074,7 +982,7 @@ class MainApp(QMainWindow, Ui_MainWindow):
             if tiempo is None or valor is None or tipo is None:
                 raise ValueError(f"Fila {row + 1} incompleta")
 
-            tiempo = int(tiempo.text())
+            tiempo = round(float(tiempo.text().replace(",", ".")), 2)  # resolución 0,01 s
             valor = int(valor.text())
             tipo = tipo.currentText()
 
@@ -1091,8 +999,8 @@ class MainApp(QMainWindow, Ui_MainWindow):
 
         for i, (tiempo, valor, tipo) in enumerate(data):
 
-            if tiempo < 0:
-                return False, f"Tiempo inválido en fila {i + 1}."
+            if tiempo < 0 or (i == 0 and tiempo == 0):
+                return False, f"Tiempo inválido en fila {i + 1} (el primero debe ser > 0)."
 
             if valor < 0:
                 return False, f"Valor inválido en fila {i + 1}."
@@ -1178,7 +1086,7 @@ class MainApp(QMainWindow, Ui_MainWindow):
         try:
             data = self.get_curve_data()
         except ValueError as e:
-            self.statusbar.showMessage(f"Datos inválidos (tiempo y valor deben ser enteros): {e}")
+            self.statusbar.showMessage(f"Datos inválidos (tiempo numérico, valor entero): {e}")
             return
 
         valid, error = self.validate_curve_data(data)
@@ -1375,6 +1283,7 @@ class MainApp(QMainWindow, Ui_MainWindow):
             bottom.enableAutoSIPrefix(False)
             self.graph_widget.setLabel("bottom", f"{xs['name']} (S{xsid})", units=xs["unit"] or None)
         self.graph_widget.autoRange()
+        self._update_filter_preview()       # la vista previa sigue el eje X
         if sin_solape:
             self.statusbar.showMessage(
                 "Sin solapamiento temporal con el eje X: " + ", ".join(dict.fromkeys(sin_solape))
@@ -1382,8 +1291,9 @@ class MainApp(QMainWindow, Ui_MainWindow):
 
     def save_combined_csv(self):
         """CSV con las series tildadas (de uno o varios archivos) sobre una base
-        de tiempo comun: la de la serie del eje X, o la de la primera tildada.
-        Las demas se interpolan linealmente; fuera del rango comun quedan en nan."""
+        de tiempo comun: la de la serie de mayor duracion, extendida para cubrir
+        el rango de todas. Las demas se interpolan linealmente; fuera de su propio
+        rango quedan en nan (no se recorta a la mas corta)."""
         if not self._realtime_stopped():
             self.statusbar.showMessage("Detené el gráfico en tiempo real para guardar el CSV combinado")
             return
@@ -1392,14 +1302,32 @@ class MainApp(QMainWindow, Ui_MainWindow):
             self.statusbar.showMessage("Tildá al menos una serie para guardar")
             return
         cols = ([self._x_sel] if self._x_sel is not None else []) + sel
-        base = cols[0]
-        t_base, _ = self._series_xy(*base)
+        # Base de tiempo: la serie de mayor duracion; se extiende con las muestras
+        # de las demas que caigan fuera de su rango -> el CSV cubre la union de
+        # todos los rangos (las series mas cortas quedan en nan fuera del suyo).
+        xy = {c: self._series_xy(*c) for c in cols}
+        def _span(c):
+            t = xy[c][0][np.isfinite(xy[c][0])]
+            return t[-1] - t[0] if len(t) > 1 else -1.0
+        base = max(cols, key=_span)
+        t_ref = xy[base][0]
+        eps = 1e-6
+        if len(t_ref):
+            extra = np.concatenate([xy[c][0] for c in cols])
+            extra = extra[np.isfinite(extra)]
+            pre = np.unique(extra[extra < t_ref[0] - eps])
+            post = np.unique(extra[extra > t_ref[-1] + eps])
+        else:
+            pre = post = np.array([])
+        t_base = np.concatenate((pre, t_ref, post))
+        off = len(pre)                       # indice de t_ref dentro de t_base
         heads, data, sin_solape = ["Tiempo [s]"], [t_base], []
         for sid, key in cols:
-            t, y = self._series_xy(sid, key)
-            if sid == base[0]:
+            t, y = xy[(sid, key)]
+            if sid == base[0]:               # mismo sensor: misma base, copia directa
                 v = np.full(len(t_base), np.nan)
-                v[:min(len(y), len(t_base))] = y[:len(t_base)]
+                n = min(len(y), len(t_ref))
+                v[off:off + n] = y[:n]
             else:
                 v = self._resample(t, y, t_base)
                 if np.all(np.isnan(v)):
@@ -1523,7 +1451,6 @@ class MainApp(QMainWindow, Ui_MainWindow):
 
     def save_math_result(self):
         r = self._math_result
-
         if r is None:
             return
         name = self.lineEditNombreSerie.text().strip() or r["name"]
@@ -1544,6 +1471,180 @@ class MainApp(QMainWindow, Ui_MainWindow):
                 w.writerow([f"{t:.3f}", "nan" if np.isnan(y) else f"{y:.6g}"])
         self.statusbar.showMessage(f"Guardado: {path}")
         
+    # -- Filtro (promedio movil) sobre una serie ---------------------------
+    # Slider        -> vista previa (curva temporal, fuera del selector)
+    # Aplicar filtro -> reemplaza los datos de la serie original
+    # Guardar filtrada -> agrega la serie filtrada como serie nueva
+    FILTER_MAX_W = 201          # ancho maximo de ventana [muestras]
+
+    def _setup_filter(self):
+        # Curva de vista previa: una sola, se reutiliza. Sin nombre (no entra
+        # a la leyenda) y con ignoreBounds (no participa del autoescalado).
+        self._fprev = pg.PlotCurveItem(connect="finite")
+        self._fprev.setZValue(10)
+        self._fprev.setVisible(False)
+        self._fprev_vb = None
+        self._fprev_src = None
+
+        sl = self.sliderFiltro
+        sl.setRange(1, self.FILTER_MAX_W)   # 1 = sin filtro
+        sl.setSingleStep(2)
+        sl.setPageStep(10)
+        sl.setValue(1)
+        sl.setTracking(True)
+        sl.valueChanged.connect(self._filter_slider_moved)
+
+        self.btnAplicarFiltro.clicked.connect(self.apply_filter)
+        self.btnGuardarFiltro = QPushButton("Guardar filtrada")
+        self.gridLayout.addWidget(self.btnGuardarFiltro, 4, 2, 1, 1)
+        self.btnGuardarFiltro.clicked.connect(self.save_filtered_series)
+
+        self.selector.changed.connect(self._update_filter_preview)
+        self.selector.remove_requested.connect(self._update_filter_preview)
+        self._update_filter_tooltip()
+
+    def _filter_width(self):
+        w = int(self.sliderFiltro.value())
+        return w if w % 2 else w + 1        # impar: ventana centrada
+
+    def _update_filter_tooltip(self):
+        w = self._filter_width()
+        txt = ("Sin filtro" if w <= 1
+               else f"Ventana del promedio móvil: {w} muestras")
+        for wd in (self.sliderFiltro, self.btnAplicarFiltro, self.btnGuardarFiltro):
+            wd.setToolTip(txt)
+
+    def _filter_source(self):
+        """La unica serie tildada en el selector, o None."""
+        sel = self.selector.checked()
+        if len(sel) != 1:
+            return None
+        sid, key = sel[0]
+        s = self.sensors_data.get(sid)
+        return (sid, key) if s and key in s["series"] else None
+
+    def _filtered_ty(self, src):
+        """(t, y_filtrada) con t absoluto y mismo largo que y."""
+        sid, key = src
+        s = self.sensors_data[sid]
+        t = np.asarray(s["time"], float)
+        y = np.asarray(s["series"][key]["data"], float)
+        n = min(len(t), len(y))
+        return t[:n].copy(), moving_average(y[:n], self._filter_width())
+
+    def _plot_xy(self, sid, t, y):
+        """(x, y) para dibujar con el eje X activo (mismo criterio que apply_x_axis)."""
+        if self._x_rel and len(t):
+            t = t - t[0]
+        if self._x_sel is None:
+            return t, y
+        xsid, xkey = self._x_sel
+        tx, x = self._series_xy(xsid, xkey)
+        xi = x[:len(y)] if sid == xsid else self._resample(tx, x, t)
+        return xi, y[:len(xi)]
+
+    def _update_filter_preview(self, *_):
+        """Redibuja la vista previa. No toca rangos de ejes."""
+        if not hasattr(self, "_fprev"):
+            return
+        self._update_filter_tooltip()
+        src = self._filter_source()
+        w = self._filter_width()
+        if src is None or w <= 1:
+            self._fprev.setVisible(False)
+            self._fprev_src = None
+            if src is None and w > 1:
+                self.statusbar.showMessage("Tildá exactamente 1 serie para filtrar")
+            return
+        sid, key = src
+        ser = self.sensors_data[sid]["series"][key]
+        vb = self.axis_views[ser["slot"]]      # mismo eje Y que la original
+        if vb is not self._fprev_vb:
+            if self._fprev_vb is not None:
+                self._fprev_vb.removeItem(self._fprev)
+            vb.addItem(self._fprev, ignoreBounds=True)
+            self._fprev_vb = vb
+        self._fprev.setPen(pg.mkPen(color="#ffffff", width=2))
+        t, yf = self._filtered_ty(src)
+        self._fprev.setData(*self._plot_xy(sid, t, yf))
+        self._fprev.setVisible(True)
+        if self._fprev_src != src or not self.sliderFiltro.isSliderDown():
+            self.statusbar.showMessage(
+                f"Vista previa: promedio móvil de {w} muestras sobre {self.operand_label(sid, key)}")
+        self._fprev_src = src
+
+    @Slot(int)
+    def _filter_slider_moved(self, _value):
+        self._update_filter_preview()
+
+    def _filter_check(self):
+        """Fuente y ancho validos para Aplicar / Guardar, o None."""
+        src = self._filter_source()
+        if src is None:
+            self.statusbar.showMessage("Tildá exactamente 1 serie para filtrar")
+            return None
+        if self._filter_width() <= 1:
+            self.statusbar.showMessage("Mové el slider para elegir el ancho del filtro")
+            return None
+        return src
+
+    def _reset_filter_slider(self):
+        self.sliderFiltro.blockSignals(True)
+        self.sliderFiltro.setValue(1)
+        self.sliderFiltro.blockSignals(False)
+        self._update_filter_preview()
+
+    def apply_filter(self):
+        """Reemplaza los datos de la serie tildada por su version filtrada."""
+        src = self._filter_check()
+        if src is None:
+            return
+        sid, key = src
+        s = self.sensors_data[sid]
+        if not s.get("static") and not self._realtime_stopped():
+            self.statusbar.showMessage("Detené el gráfico en tiempo real para filtrar una serie en vivo")
+            return
+        w = self._filter_width()
+        t, yf = self._filtered_ty(src)
+        ser = s["series"][key]
+        ser["data"] = deque(yf.tolist(), maxlen=ser["data"].maxlen)
+        if self._x_sel == src:
+            self.apply_x_axis()             # es el eje X: redibuja todo
+        else:
+            ser["curve"].setData(*self._plot_xy(sid, t, yf))
+        self._reset_filter_slider()
+        self.statusbar.showMessage(
+            f"{self.operand_label(sid, key)} reemplazada por su promedio móvil de {w} muestras")
+
+    def save_filtered_series(self):
+        """Agrega la serie tildada, filtrada, como serie nueva en el selector."""
+        src = self._filter_check()
+        if src is None:
+            return
+        sid, key = src
+        w = self._filter_width()
+        ser_src = self.sensors_data[sid]["series"][key]
+        t, yf = self._filtered_ty(src)
+        name = f"MA{w}[{self.operand_label(sid, key)}]"
+        fsid = 1000
+        while fsid in self.sensors_data:
+            fsid += 1
+        s = self._get_or_create_sensor(
+            fsid,
+            static=True,
+            label=name,
+            title=name,
+            expr=name,
+            series=[(key, ser_src["name"], ser_src["unit"])],
+        )
+        n = max(len(t), 1)
+        s["time"] = deque(t.tolist(), maxlen=n)
+        ser = s["series"][key]
+        ser["data"] = deque(yf.tolist(), maxlen=n)
+        ser["curve"].setData(*self._plot_xy(fsid, t, yf))
+        self._update_filter_preview()       # ahora hay 2 tildadas: se oculta
+        self.statusbar.showMessage(f"Serie '{name}' agregada")
+
     def send_data(self):
         if self.serial_port and self.serial_port.is_open and self.input_send_widget:
             text = self.input_send_widget.text()
