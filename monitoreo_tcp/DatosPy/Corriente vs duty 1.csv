@@ -1,4 +1,4 @@
-Tiempo [s];Duty S1000 sensor_0_Respuesta lineal sin PID [%];Corriente S1000 sensor_0_Respuesta lineal sin PID [mA]
+Tiempo [s];Duty S1000 sensor_0_Respuesta lineal sin PID S1002 Corriente vs duty 1 S1001 Corriente vs duty 1 [%];Corriente S1000 sensor_0_Respuesta lineal sin PID S1002 Corriente vs duty 1 S1001 Corriente vs duty 1 [mA]
 0;0;5.867
 0.05;0;5.867
 0.1;0;5.966

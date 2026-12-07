@@ -894,7 +894,12 @@ class MainApp(QMainWindow, Ui_MainWindow):
             )
             self.reader_thread.error_occurred.connect(self.handle_error)
             self.reader_thread.start()
- 
+
+             # Puerto listo → aviso de conexión a la ESP32
+            self.serial_port.write(b'<')
+            self.serial_port.flush()          # espera a que el byte salga del buffer de TX
+
+
             self.btnIniciar.setText("Desconectar")
             self.comboBox.setEnabled(False)
             self.comboBox_2.setEnabled(False)
@@ -999,8 +1004,8 @@ class MainApp(QMainWindow, Ui_MainWindow):
 
         for i, (tiempo, valor, tipo) in enumerate(data):
 
-            if tiempo < 0 or (i == 0 and tiempo == 0):
-                return False, f"Tiempo inválido en fila {i + 1} (el primero debe ser > 0)."
+            if tiempo < 0 or (i > 0 and tiempo == 0):
+                return False, f"Tiempo inválido en fila {i + 1} (solo el primero puede ser 0)."
 
             if valor < 0:
                 return False, f"Valor inválido en fila {i + 1}."
@@ -1253,10 +1258,9 @@ class MainApp(QMainWindow, Ui_MainWindow):
         sel = self.comboEjeX.currentData()
         rel = self.chkAlinearInicio.isChecked()
         if (sel is not None or rel) and not self._realtime_stopped():
-            self.statusbar.showMessage("Detené el gráfico en tiempo real para cambiar el eje X")
-            self._x_sel, self._x_rel = (0, ""), True     # fuerza el reset
-            self._reset_x_axis()
-            return
+            # Puerto conectado y graficando: pausar en vez de rechazar el cambio.
+            # Al tocar "Reanudar", toggle_pause() vuelve el eje X a tiempo.
+            self.toggle_pause()
         self._x_sel = tuple(sel) if sel is not None else None
         self._x_rel = rel
         bottom = self.graph_widget.getAxis("bottom")
